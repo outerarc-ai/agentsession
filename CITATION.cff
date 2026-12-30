@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use AgentSession, please cite the accompanying paper."
+title: "AgentSession: A Session Protocol for Low-Overhead LLM Agent Serving"
+authors:
+  - family-names: Hu
+    given-names: Di
+  - family-names: Xue
+    given-names: Yige
+  - family-names: Yang
+    given-names: Shan
+  - family-names: Zheng
+    given-names: Xinwei
+version: 0.1.0
+repository-code: "https://github.com/outerarc-ai/agentsession"
+url: "https://github.com/outerarc-ai"
+abstract: >-
+  AgentSession is a session protocol for low-overhead LLM agent serving:
+  canonical message deltas, ContextLease identity and lifecycle,
+  engine-native suffix splicing, strict token-echo verification, and
+  harness adapters over a canonical system definition, with an out-of-tree
+  SGLang plugin for streaming prefix rewrites.
+keywords:
+  - LLM serving
+  - agent sessions
+  - prefix caching
+  - KV cache
+  - SGLang
+  - protocol
+license: other

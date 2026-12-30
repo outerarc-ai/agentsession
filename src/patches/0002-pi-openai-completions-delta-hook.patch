@@ -1,0 +1,27 @@
+--- a/python/pi-ai-openai-completions.js	2026-12-28 15:26:08
++++ b/python/pi-ai-openai-completions.js	2026-12-28 15:26:12
+@@ -1,5 +1,6 @@
+ import OpenAI from "openai";
+ import { calculateCost, clampThinkingLevel } from "../models.js";
++import { applyDeltaPayload, makeDeltaFetch } from "./pi-delta-bridge.js";
+ import { formatProviderError, normalizeProviderError } from "../utils/error-body.js";
+ import { AssistantMessageEventStream } from "../utils/event-stream.js";
+ import { shortHash } from "../utils/hash.js";
+@@ -122,12 +123,16 @@
+             const grammarToolInputProperties = createGrammarToolInputProperties(getDeclaredTools(normalizedContext.messages), compat.supportsOpenAIGrammarTools);
+             const cacheRetention = resolveCacheRetention(options?.cacheRetention, options?.env);
+             const cacheSessionId = cacheRetention === "none" ? undefined : options?.sessionId;
+-            const client = createClient(model, normalizedContext, apiKey, options?.headers, options?.identity, options?.fetch, cacheSessionId, compat);
++            const deltaFetch = options?.fetch ?? (process.env.PI_DELTA_GATEWAY ? makeDeltaFetch(model, options, cacheSessionId) : undefined);
++            const client = createClient(model, normalizedContext, apiKey, options?.headers, options?.identity, deltaFetch, cacheSessionId, compat);
+             let params = buildParams(model, normalizedContext, options, compat, cacheRetention, grammarToolInputProperties);
+             const nextParams = await options?.onPayload?.(params, model);
+             if (nextParams !== undefined) {
+                 params = nextParams;
+             }
++            if (process.env.PI_DELTA_GATEWAY) {
++                params = await applyDeltaPayload(params, model, options);
++            }
+             const requestOptions = {
+                 ...(options?.signal ? { signal: options.signal } : {}),
+                 ...(options?.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),

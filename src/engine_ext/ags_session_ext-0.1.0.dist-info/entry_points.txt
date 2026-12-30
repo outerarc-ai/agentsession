@@ -1,0 +1,2 @@
+[sglang.srt.plugins]
+ags-session-ext = ags_session_ext:register

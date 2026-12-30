@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.DS_Store
+scratch/
+logs/
+paper/__pycache__/
+paper/figures/*.png

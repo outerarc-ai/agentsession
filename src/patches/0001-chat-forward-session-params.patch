@@ -1,0 +1,12 @@
+diff --git a/python/sglang/srt/entrypoints/openai/serving_chat.py b/python/sglang/srt/entrypoints/openai/serving_chat.py
+index 9087627b9c..de4aea11be 100644
+--- a/python/sglang/srt/entrypoints/openai/serving_chat.py
++++ b/python/sglang/srt/entrypoints/openai/serving_chat.py
+@@ -2696,6 +2696,7 @@ class OpenAIServingChat(OpenAIServingBase):
+             routed_experts_start_len=request.routed_experts_start_len,
+             rid=request.rid,
+             session_id=request.session_id,
++            session_params=request.session_params,
+             extra_key=request.extra_key,
+             cache_salt=request.cache_salt,
+             require_reasoning=processed_messages.require_reasoning,
