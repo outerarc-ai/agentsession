@@ -20,29 +20,27 @@ import dataclasses
 from array import array
 
 
-class _CappedKey:
-    """Length-capped view of a RadixKey for StreamingSession matching."""
-
-    __slots__ = ("_key", "_len")
-
-    def __init__(self, key, cap: int):
-        self._key = key
-        self._len = min(len(key), cap)
-
-    def __len__(self) -> int:
-        return self._len
-
-    def __iter__(self):
-        for i, item in enumerate(self._key):
-            if i >= self._len:
-                break
-            yield item
-
-    def __getitem__(self, item):
-        return self._key[item]
-
-    def __getattr__(self, name):
-        return getattr(self._key, name)
+def _cap_radix_key(key, cap: int):
+    """Return a RadixKey capped at ``cap`` via its native O(1) limit field."""
+    if getattr(key, "is_bigram", False):
+        return None
+    cur_limit = getattr(key, "limit", None)
+    new_limit = cap if cur_limit is None else min(cur_limit, cap)
+    if len(key) <= new_limit:
+        return key
+    try:
+        from sglang.srt.mem_cache.radix_cache import RadixKey
+    except Exception:
+        return None
+    return RadixKey(
+        token_ids=key.token_ids,
+        extra_key=getattr(key, "extra_key", None),
+        is_bigram=False,
+        limit=new_limit,
+        cache_salt=getattr(key, "cache_salt", None),
+        request_cache_salt=getattr(key, "request_cache_salt", None),
+        media_identity=getattr(key, "media_identity", None),
+    )
 
 
 def _angs_create_req(original_fn, session_self, req, *args, **kwargs):
@@ -57,9 +55,12 @@ def _angs_create_req(original_fn, session_self, req, *args, **kwargs):
         return original_fn(session_self, req, *args, **kwargs)
 
     offset = int(session_params.offset)
+    tree_cache = getattr(session_self, "_tree_cache", None)
     # Unsupported configurations keep the core's normal abort messages.
     if (
         session_self.eviction_state is not None
+        or getattr(tree_cache, "uocr_doc_reuse", None) is not None
+        or getattr(session_params, "share_history", False)
         or getattr(session_params, "replace", False)
         or getattr(session_params, "drop_previous_output", False)
         or getattr(req, "token_indices_to_pool", None) is not None
@@ -68,7 +69,10 @@ def _angs_create_req(original_fn, session_self, req, *args, **kwargs):
         or session_self._inflight
         or not session_self.turns
         or len(session_self.turns) != 1
-        or getattr(session_params, "rid", None) not in session_self.turns
+        or (
+            getattr(session_params, "rid", None) is not None
+            and session_params.rid not in session_self.turns
+        )
         or session_self.committed_origin_len is None
         or offset > session_self.committed_origin_len
     ):
@@ -77,9 +81,16 @@ def _angs_create_req(original_fn, session_self, req, *args, **kwargs):
     [last_req] = session_self.turns.values()
     if getattr(last_req, "multimodal_inputs", None) is not None:
         return original_fn(session_self, req, *args, **kwargs)
+    if (
+        last_req.origin_input_ids_unpadded is not last_req.origin_input_ids
+        and len(last_req.origin_input_ids_unpadded) != len(last_req.origin_input_ids)
+    ):
+        return original_fn(session_self, req, *args, **kwargs)
     out_tail = session_self._visible_output_ids(last_req)
     prev_ids = last_req.origin_input_ids + out_tail
     prev_unpadded = last_req.origin_input_ids_unpadded + out_tail
+    if offset > len(prev_ids):
+        return original_fn(session_self, req, *args, **kwargs)
 
     saved = {
         "ids": last_req.origin_input_ids,
@@ -141,12 +152,13 @@ def _angs_try_match_prefix(original_fn, session_self, params):
     """Cap StreamingSession prefix matching at the rewrite offset."""
     req = getattr(params, "req", None)
     cap = getattr(req, "_ags_rewrite_cap", 0) if req is not None else 0
-    if (
-        cap
-        and getattr(session_self, "uocr_doc_reuse", None) is None
-        and len(params.key) > cap
-    ):
-        params = dataclasses.replace(params, key=_CappedKey(params.key, cap))
+    if cap and len(params.key) > cap:
+        if getattr(session_self, "uocr_doc_reuse", None) is not None:
+            return None
+        key = _cap_radix_key(params.key, cap)
+        if key is None:
+            return None
+        params = dataclasses.replace(params, key=key)
     return original_fn(session_self, params)
 
 

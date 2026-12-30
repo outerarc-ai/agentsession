@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ags-session-ext"
+version = "0.1.0"
+description = "Out-of-tree SGLang plugin for agent-session streaming prefix rewrites."
+requires-python = ">=3.10"
+
+[tool.setuptools]
+py-modules = ["ags_session_ext"]
+
+[project.entry-points."sglang.srt.plugins"]
+ags-session-ext = "ags_session_ext:register"

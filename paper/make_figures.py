@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the paper's vector figures from values transcribed from task profiles/results (see docs/)."""
+"""Generate the paper's vector figures from measured results summarized in paper/main.tex."""
 import os
 import matplotlib
 matplotlib.use("Agg")
@@ -70,70 +70,6 @@ def fig_architecture():
     arrow(ax, 0.74, 0.61, 0.74, 0.54)
     ax.text(0.75, 0.57, "suffix ids / messages", ha="left", va="center", fontsize=7.2, color="#4a5568")
     save(fig, "fig1_architecture")
-
-
-def fig_optimization_logic():
-    fig, ax = plt.subplots(figsize=(9.4, 4.9))
-    ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.axis("off")
-    cards = [
-        ("1", "Delta / suffix transport", "append-only delta + valid lease",
-         ["delta/suffix only; 38k body 157.4→3.5 KB", "TTFT −4.1% (173.4→166.3 ms)"], "#2b6cb0"),
-        ("2", "Template warm + soft pin", "shared system prompt prewarmed (explicit call)",
-         ["compute prefix once; session + TTL holds KV", "C4 wall 0.906 s (2.61×); TTFT 5.9×"], "#2b6cb0"),
-        ("3", "Token prefix cache + fused encode", "shared leading system + generation suffix",
-         ["tokenize prefix once; delta 2→1, strict 4→2", "resolve 207→1–5 ms; +template 3.01×/10.1×"], "#2b6cb0"),
-        ("4", "Native session splice", "native open, delta, valid offset/epoch",
-         ["session_params {id,rid,offset} reuses KV", "rewind/compaction → full resync (new epoch)"], "#2b6cb0"),
-        ("5", "Streaming direct slot + rewrite", "opt-in streaming; fragmented radix",
-         ["128–512 splits add +2.5–15.8 ms radix cost", "splice −22%/−34%; epoch 16→1024 turns"], "#c05621"),
-        ("6", "share_history publish", "opt-in share_history on streaming owner",
-         ["publish each turn to radix; new session sees suffix", "cached 8000→10064/10072 tok; 413→216 ms"], "#c05621"),
-    ]
-    x0s = [0.012, 0.506]
-    y_top = 0.87
-    ch = 0.25
-    gap = 0.022
-    for i, (num, title, trig, effs, col) in enumerate(cards):
-        col_i = i // 3
-        row_i = i % 3
-        x = x0s[col_i]
-        y = y_top - row_i * (ch + gap) - ch
-        p = FancyBboxPatch((x, y), 0.482, ch, boxstyle="round,pad=0.008,rounding_size=0.012",
-                           linewidth=1.0, edgecolor=col, facecolor=col + "11")
-        ax.add_patch(p)
-        ax.text(x + 0.024, y + ch * 0.72, num, ha="center", va="center", fontsize=8.2,
-                color="#fff", fontweight="bold", bbox=dict(boxstyle="circle,pad=0.30", fc=col, ec="none"))
-        ax.text(x + 0.048, y + ch * 0.75, title, ha="left", va="center", fontsize=8.8,
-                fontweight="bold", color="#1a202c")
-        ax.text(x + 0.048, y + ch * 0.52, "when: " + trig, ha="left", va="center",
-                fontsize=7.5, color="#4a5568")
-        ax.text(x + 0.048, y + ch * 0.30, "effect: " + effs[0], ha="left", va="center",
-                fontsize=7.5, color="#2d3748")
-        ax.text(x + 0.048, y + ch * 0.13, effs[1], ha="left", va="center",
-                fontsize=7.5, color="#2d3748")
-    ax.text(0.50, 0.985, "Optimization activation logic: default path (blue) vs opt-in extensions (orange)",
-            ha="center", va="top", fontsize=9.8, fontweight="bold")
-    save(fig, "fig9_optimization_logic")
-
-
-def fig_prefix_priority():
-    fig, axes = plt.subplots(1, 2, figsize=(8.2, 2.8))
-    ax = axes[0]
-    ax.bar([0], [250.66], 0.45, color=C["red"], label="first session")
-    ax.bar([1], [46.10], 0.45, color=C["rs"], label="second session (99.5% prefix cached)")
-    ax.set_xticks([0, 1]); ax.set_xticklabels(["cold session", "shared 3k system prompt"])
-    ax.set_ylabel("TTFT (ms)"); ax.set_title("(a) Engine radix baseline (not an AgentSession gain)")
-    ax.set_ylim(0, 290)
-    ax.text(0, 255, "251 ms", ha="center", fontsize=7.5); ax.text(1, 51, "46 ms", ha="center", fontsize=7.5)
-    ax = axes[1]
-    ax.bar([0], [1303.97], 0.45, color=C["gray"], label="priority off")
-    ax.bar([1], [951.10], 0.45, color=C["rs"], label="priority forwarding on")
-    ax.set_xticks([0, 1]); ax.set_xticklabels(["off", "gateway priority\n+ engine scheduler"])
-    ax.set_ylabel("interactive delta TTFT p50 (ms)"); ax.set_title("(b) Mixed prefill/decode contention")
-    ax.set_ylim(0, 1520)
-    ax.text(0, 1310, "1304 ms", ha="center", fontsize=7.5)
-    ax.text(1, 957, "951 ms (-27%)", ha="center", fontsize=7.5)
-    save(fig, "fig6_prefix_priority")
 
 
 def fig_fleet():
@@ -209,7 +145,7 @@ def fig_scenario_summary():
     ax.grid(axis="x", which="major", color="#cbd5e0", lw=0.5, alpha=0.8); ax.set_axisbelow(True)
     ax = axes[1]
     rows_b = [
-        ("38k TTFT (direct-full→delta)", 390.04 / 253.24, "1.54× (B2)", "B2"),
+        ("38k TTFT (A full→C delta)", 390.04 / 253.24, "1.54× (A→C)", "A→C"),
         ("Fleet batch wall (C=4,12k)", 4.054 / 1.627, "2.49× (B1)", "B1"),
         ("Fleet full TTFT (C=4,12k)", 2410.6 / 544.8, "4.42× (B1)", "B1"),
     ]
@@ -226,7 +162,7 @@ def fig_scenario_summary():
     ax.set_ylim(-0.6, len(rows_b) - 0.1)
     ax.set_title("(b) Serving gain vs. tagged baseline", fontsize=9.2)
     ax.grid(axis="x", which="major", color="#cbd5e0", lw=0.5, alpha=0.8); ax.set_axisbelow(True)
-    fig.text(0.5, 0.015, "Qwen4-35B-A3B; per-row baseline = 1×; B1 = cold unique no prefix seed (fleet), B2 = full resend with engine prefix cache; panels use different quantities",
+    fig.text(0.5, 0.015, "Qwen4-35B-A3B; per-row baseline = 1×; 38k TTFT is A (direct full)→C (delta); B1 = cold unique no prefix seed (fleet); panels use different quantities",
              ha="center", va="bottom", fontsize=6.9, color="#4a5568")
     fig.tight_layout(rect=(0, 0.055, 1, 1))
     save(fig, "fig11_scenario_summary")

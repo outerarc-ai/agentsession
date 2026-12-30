@@ -4,15 +4,20 @@ title: "AgentSession: A Session Protocol for Low-Overhead LLM Agent Serving"
 authors:
   - family-names: Hu
     given-names: Di
+    affiliation: "OuterArc AI"
   - family-names: Xue
     given-names: Yige
+    affiliation: "OuterArc AI"
   - family-names: Yang
     given-names: Shan
+    affiliation: "OuterArc AI"
   - family-names: Zheng
     given-names: Xinwei
+    affiliation: "OuterArc AI"
 version: 0.1.0
+date-released: "2026-12-30"
 repository-code: "https://github.com/outerarc-ai/agentsession"
-url: "https://github.com/outerarc-ai"
+url: "https://github.com/outerarc-ai/agentsession"
 abstract: >-
   AgentSession is a session protocol for low-overhead LLM agent serving:
   canonical message deltas, ContextLease identity and lifecycle,
@@ -27,3 +32,4 @@ keywords:
   - SGLang
   - protocol
 license: other
+license-url: "https://github.com/outerarc-ai/agentsession/blob/main/LICENSE"
