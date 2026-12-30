@@ -88,27 +88,6 @@ Other caveats: cold rounds reuse 448 leading cached tokens; each C=4 cold round
 has one session reuse 12,416 tokens after a peer prefills; template-prime time
 excluded; C≤4 ≤ `max_running_requests=6`.
 
-## Decode kernel attribution (torch-profiler, warmed 32-token generation)
-
-Clean decode step medians: 5k 46.50 ms/token, 23k 46.41 ms/token (31 decode steps
-each; 99.5% GPU busy; 1,521 kernels/step). Per-step kernel time sums to 47.5 ms
-across streams (mean 47.548 ms at 5k, 47.570 ms at 23k; step interval 46.7 ms):
-
-| Family | ms/step | share | calls/step |
-| --- | ---: | ---: | ---: |
-| QSA SM80 attention fallback (`FlashAttentionForwardSm80`) | 37.4 | 78.7% | 10 |
-| GEMM | 3.8 | 7.9% | 297 |
-| GDN linear attention / hybrid mix | 2.2 | 4.6% | 221 |
-| MoE | 2.1 | 4.5% | 160 |
-| Vector / elementwise / norm / sampling | 1.6 | 3.4% | 712 |
-| Other | 0.4 | 0.8% | 122 |
-
-All 310 `FlashAttentionForwardSm80` calls use grid [2,1,1], block [128,1,1],
-128 KiB shared memory (2 of 108 SMs); median 3.76 ms/call; identical at 5k/23k,
-consistent with fixed `indexer_budget=2048`. Model config: 40 layers (30
-linear-attention GDN + 10 full-attention QSA, interval 4), 16 Q / 2 KV heads,
-head_dim 256, 256 experts top-8, PLE n-gram 3.
-
 ## Correctness gates
 
 - Strict lossless gate: 14 scenarios / 284 checks; default and native 284/284;
