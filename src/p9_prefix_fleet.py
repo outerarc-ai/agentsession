@@ -67,6 +67,8 @@ def start_gw(args, port, log):
     cmd = [sys.executable, gw, "--listen", f"127.0.0.1:{port}", "--upstream", f"http://127.0.0.1:{args.upstream_port}",
            "--tokenizer", args.tokenizer, "--model", args.model, "--log", log, "--max-context", "40960",
            "--reaper-interval-ms", "200", "--template-kwargs", '{"enable_thinking": false}', "--engine-native-session"]
+    if args.no_token_prefix_cache:
+        cmd.append("--no-token-prefix-cache")
     if os.path.exists(log):
         os.remove(log)
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -195,6 +197,8 @@ def main():
     ap.add_argument("--deltas", type=int, default=2)
     ap.add_argument("--delta-result-tokens", type=int, default=350)
     ap.add_argument("--template-api", action="store_true")
+    ap.add_argument("--no-token-prefix-cache", action="store_true",
+                    help="ablation: disable gateway system-prefix tokenization cache")
     args = ap.parse_args()
     from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(args.tokenizer, trust_remote_code=True)

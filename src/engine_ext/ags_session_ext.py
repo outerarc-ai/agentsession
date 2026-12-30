@@ -60,7 +60,6 @@ def _angs_create_req(original_fn, session_self, req, *args, **kwargs):
     if (
         session_self.eviction_state is not None
         or getattr(tree_cache, "uocr_doc_reuse", None) is not None
-        or getattr(session_params, "share_history", False)
         or getattr(session_params, "replace", False)
         or getattr(session_params, "drop_previous_output", False)
         or getattr(req, "token_indices_to_pool", None) is not None
@@ -165,11 +164,48 @@ def _angs_try_match_prefix(original_fn, session_self, params):
 _REGISTERED = False
 
 
+def snapshot_report() -> dict:
+    """Report whether the pinned SGLang snapshot exposes the internals we hook.
+
+    The plugin deliberately patches no core code; it depends on a small, pinned
+    surface of SGLang's session implementation. This check turns an opaque
+    mid-request AttributeError (or a silent hook miss) into an actionable
+    startup error naming the missing symbols.
+    """
+    report = {"ok": True, "missing": [], "checks": {}}
+    try:
+        from sglang.srt.session.session_controller import Session
+        from sglang.srt.session.streaming_session import StreamingSession
+    except Exception as exc:  # pragma: no cover - depends on SGLang snapshot
+        report.update(ok=False, error=f"session modules unavailable: {exc!r}")
+        return report
+    required = {
+        Session: ("create_req", "finish_req", "_visible_output_ids"),
+        StreamingSession: ("try_match_prefix", "resume_point"),
+    }
+    for cls, names in required.items():
+        for name in names:
+            present = hasattr(cls, name)
+            report["checks"][f"{cls.__name__}.{name}"] = present
+            if not present:
+                report["missing"].append(f"{cls.__name__}.{name}")
+    report["ok"] = not report["missing"]
+    return report
+
+
 def register() -> None:
     global _REGISTERED
     if _REGISTERED:
         return
     from sglang.srt.plugins.hook_registry import HookRegistry, HookType
+
+    report = snapshot_report()
+    if not report["ok"]:
+        raise RuntimeError(
+            "ags-session-ext: SGLang session snapshot is incompatible "
+            f"(missing={report.get('missing') or report.get('error')}); "
+            "tested commits: 64ec631bae, 4ada5af3c1"
+        )
 
     HookRegistry.register(
         "sglang.srt.session.session_controller.Session.create_req",

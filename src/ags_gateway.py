@@ -147,7 +147,7 @@ def encode_full_prompt(messages, tools, tc, tk):
     n_sys = 0
     while n_sys < len(messages) and messages[n_sys].get("role") == "system":
         n_sys += 1
-    if strict or len(messages) <= n_sys or n_sys == 0:
+    if strict or len(messages) <= n_sys or n_sys == 0 or getattr(ARGS, "no_token_prefix_cache", False):
         return encode_messages_pair(messages, tools, tc, tk)
     sys_msgs, rest = messages[:n_sys], messages[n_sys:]
     key = sha256_json({"fp": STATE["template_fp"], "tok": STATE["tokenizer_fp"], "tools": tools_fp(tools, tc), "kw": tk,
@@ -1696,11 +1696,12 @@ def main():
     global ARGS
     ap = argparse.ArgumentParser()
     flags = {"--strict-verify": ("store_true", False), "--echo": ("store_true", False), "--engine-native-session": ("store_true", False),
-             "--engine-streaming-session": ("store_true", False), "--engine-streaming-share-history": ("store_true", False)}
+             "--engine-streaming-session": ("store_true", False), "--engine-streaming-share-history": ("store_true", False),
+             "--no-token-prefix-cache": ("store_true", False)}
     ints = {"--max-context": 40960, "--session-ttl-ms": 300000, "--max-hint-ttl-ms": 3600000, "--reaper-interval-ms": 1000,
             "--reclaim-grace-ms": 0, "--protected-token-budget": 0, "--max-active-sessions": 0, "--native-session-max-turns": 16,
             "--native-streaming-max-turns": 1024}
-    strs = {"--listen": "127.0.0.1:31200", "--upstream": "http://127.0.0.1:31000", "--tokenizer": "scratch/tokenizer-qwen3-8b",
+    strs = {"--listen": "127.0.0.1:31200", "--upstream": "http://192.168.3.143:31000", "--tokenizer": "scratch/tokenizer-qwen3-8b",
             "--model": "qwen3-8b", "--log": "", "--template-kwargs": '{"enable_thinking": false}', "--session-journal": "",
             "--default-engine-input": "input_ids", "--default-engine-messages": "minimal"}
     for k, v in strs.items():

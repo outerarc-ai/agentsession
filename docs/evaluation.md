@@ -77,10 +77,16 @@ cache; all requests state `ok` (4/8/12/16 full and 8/16/24/32 deltas across cold
 | 3 | 3.955 s | 2896.8 ms | 1.568 s | 522.0 ms | 2.52× | 5.55× |
 | 4 | 4.054 s | 2410.6 ms | 1.627 s | 544.8 ms | 2.49× | 4.42× |
 
-Caveats: warm configuration jointly evaluates template warm-up and token cache
-(no single-factor attribution); cold rounds reuse 448 leading cached tokens; each
-C=4 cold round has one session reuse 12,416 tokens after a peer prefills;
-template-prime time excluded; C≤4 ≤ `max_running_requests=6`.
+C=4 single-factor ablation (`--no-token-prefix-cache`, 3 repeats per arm, Qwen4):
+cold no-cache 3.981 s batch / 2,902.8 ms full TTFT → template warm no-cache
+1.642 s / 502.6 ms (template warm-up alone 2.42× batch, 5.78× TTFT) → warm plus
+gateway token cache 1.545 s / 479.5 ms (token cache alone 1.06× batch, 4.6% TTFT);
+cold with cache 3.839 s / 2,826.1 ms. Fleet gains are therefore template-prewarm
+dominated with the gateway tokenization cache secondary.
+
+Other caveats: cold rounds reuse 448 leading cached tokens; each C=4 cold round
+has one session reuse 12,416 tokens after a peer prefills; template-prime time
+excluded; C≤4 ≤ `max_running_requests=6`.
 
 ## Decode kernel attribution (torch-profiler, warmed 32-token generation)
 
@@ -105,14 +111,37 @@ head_dim 256, 256 experts top-8, PLE n-gram 3.
 
 ## Correctness gates
 
-- Strict lossless gate: 14 scenarios / 284 checks; default and native 284/284,
-  opt-in streaming 282/284 (two token-echo checks in one BF16 near-tie scenario),
-  using a local Qwen-family tokenizer fixture (not Qwen4).
+- Strict lossless gate: 14 scenarios / 284 checks; default and native 284/284;
+  opt-in streaming 282/284 (deterministic 4/4 runs). The two failing completion
+  checks (`10_mutation_resync.delta_after_resync.output_ids`, `.semantics`) are
+  an exact BF16 tie: at the first divergence (token index 25) the direct-path
+  top-1/top-2 logprobs are both -0.6956 for tokens 537 and 387 (margin 0.0 nat);
+  strict reconstruction and token echo pass. Streaming + `share_history` passes
+  284/284 (3/3 runs) and a gateway probe shows a fresh session caching
+  6,419/6,442 tokens vs 6,161/6,442 without `share_history` (+258 post-rewrite
+  tokens). Gates use a local Qwen-family tokenizer fixture (not Qwen4).
 - Qwen4 strict local re-render at 38k: four delta turns (C/E, input_ids/minimal
   and messages/full) pass `prompt_equal`/`closed_equal` (echo disabled).
 - Unit suites: 15/15 edge cases, 11/11 lifecycle, harness-contract, bridge tests
-  (409 retry, tool-change fallback, error-meta lease reset), 22 plugin guard checks.
+  (409 retry, tool-change fallback, error-meta lease reset), 23 plugin guard checks.
 - BFCL and pi run the non-strict default path.
+
+## Known boundaries (after 2026-12-30 polish)
+
+- Opt-in streaming 282/284 is explained by an exact 0.0-nat top-1/top-2 tie
+  (not a protocol error); streaming stays opt-in.
+- `share_history` + streaming rewrite is validated by the combined strict gate
+  (284/284 ×3) and a reuse probe (2 repeats); it stays opt-in and is not scaled
+  beyond that probe.
+- Plugin snapshot compatibility fails fast at `register()` via `snapshot_report()`;
+  internal SGLang session fields still require a pinned snapshot (tested
+  `64ec631bae`, `4ada5af3c1`) and gate re-runs on upgrades.
+- Fleet C=4 single-factor ablation shows template prewarm dominates; gateway
+  tokenization cache is secondary (~6% batch, ~4.6% TTFT).
+- Remaining variance bounds: BFCL first-20 single run (wire/state claims only),
+  pi 3 repeats (wall trajectory/decode dominated, not claimed), gate fixture is
+  not Qwen4 (Qwen4 evidence is 38k strict re-render with echo disabled), decode
+  attribution is one capture per 5k/23k context.
 
 ## Reproduction entry points
 
@@ -121,7 +150,10 @@ head_dim 256, 256 experts top-8, PLE n-gram 3.
   `src/p13_gateway_encode_fusion_bench.py`, `src/plugin_unit_test.py`: local CPU.
 - `src/p1_lossless_gate.py`: against a running engine (requires tokenizer).
 - `src/p1_bench_ab.py`: 38k A–E arms (spawns gateway; `--arms`, `--strict-verify`).
-- `src/p9_prefix_fleet.py`: C-way shared-prefix fleets (`--template-api`).
+- `src/p9_prefix_fleet.py`: C-way shared-prefix fleets (`--template-api`;
+  `--no-token-prefix-cache` for the single-factor ablation).
+- `src/p11_share_history_gateway_probe.py`: gateway probe for `share_history`
+  post-rewrite cross-session reuse.
 - `src/bfcl_bench.py` + `src/bfcl_summarize.py`: BFCL v4 multi-turn runner/aggregator.
 - `src/p5_decode_trace.py` + `src/analyze_qwen4_trace.py`: decode trace capture and
   attribution (profiling requires engine `--admin-api-key`).

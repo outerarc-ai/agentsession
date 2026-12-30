@@ -78,6 +78,44 @@ def msg_summary(resp):
     }
 
 
+def probe_margin(args, prompt_ids, div_idx):
+    """Read top-1/top-2 logprob margin at the divergence position via /generate.
+
+    Only used to characterize a failing greedy comparison as a BF16 near-tie;
+    it never changes any gate check or pass/fail accounting.
+    """
+    if not prompt_ids:
+        return {"error": "no_prompt_ids"}
+    max_new = max(1, min(MAX_TOKENS, div_idx + 1))
+    body = {"input_ids": prompt_ids,
+            "sampling_params": {"temperature": 0.0, "max_new_tokens": max_new},
+            "return_logprob": True, "top_logprobs_num": 8}
+    st, obj, ms, _ = http_req(args.upstream_host, args.upstream_port, "POST", "/generate", body)
+    if st != 200:
+        return {"error": f"status {st}", "resp": str(obj)[:300]}
+    mi = (obj or {}).get("meta_info") or {}
+    tops = mi.get("output_top_logprobs") or []
+    if div_idx >= len(tops) or not tops[div_idx]:
+        return {"error": "no_top_logprobs", "len": len(tops), "keys": sorted(mi.keys())}
+    vals = []
+    for ent in tops[div_idx]:
+        if isinstance(ent, dict):
+            lp, tok = ent.get("logprob"), ent.get("token_id", ent.get("token"))
+        elif isinstance(ent, (list, tuple)) and len(ent) >= 2:
+            lp, tok = ent[0], ent[1]
+        elif isinstance(ent, (list, tuple)) and len(ent) == 1:
+            lp, tok = ent[0], None
+        else:
+            lp, tok = ent, None
+        if isinstance(lp, (int, float)):
+            vals.append((float(lp), tok))
+    vals.sort(key=lambda t: t[0], reverse=True)
+    margin = vals[0][0] - vals[1][0] if len(vals) >= 2 else None
+    return {"divergence_token_idx": div_idx,
+            "top": [{"logprob": round(lp, 5), "token_id": tok} for lp, tok in vals[:4]],
+            "top1_minus_top2": round(margin, 5) if margin is not None else None}
+
+
 def direct_full(args, messages, tools=None, max_tokens=MAX_TOKENS, template_kwargs=None):
     body = {
         "model": args.model,
@@ -173,8 +211,16 @@ class GateRunner:
         self.record(case, f"{label}.echo_match", a.get("engine_echo_match") is True,
                     {"echo": a.get("engine_echo_match"), "echo_sha": a.get("engine_echo_sha256")})
         self.record(case, f"{label}.strict", a.get("strict_verified") is True, a.get("strict_checks"))
-        self.record(case, f"{label}.output_ids", a.get("output_ids") == direct["output_ids"],
-                    {"gateway": a.get("output_ids"), "direct": direct["output_ids"]})
+        out_detail = {"gateway": a.get("output_ids"), "direct": direct["output_ids"]}
+        if a.get("output_ids") != direct["output_ids"] and getattr(self.args, "margin_probe", False):
+            g, d = a.get("output_ids") or [], direct["output_ids"] or []
+            if g and isinstance(g[0], (list, tuple)):
+                g = g[0]
+            if d and isinstance(d[0], (list, tuple)):
+                d = d[0]
+            di = next((i for i in range(min(len(g), len(d))) if g[i] != d[i]), min(len(g), len(d)))
+            out_detail["margin_probe"] = probe_margin(self.args, direct.get("input_ids"), di)
+        self.record(case, f"{label}.output_ids", a.get("output_ids") == direct["output_ids"], out_detail)
         ss = msg_summary(resp_obj)
         self.record(case, f"{label}.semantics", ss["finish_reason"] == direct["finish_reason"] and ss["content"] == direct["content"] and ss["tool_calls"] == direct["tool_calls"],
                     {"gateway": ss, "direct": {"content": direct["content"], "tool_calls": direct["tool_calls"], "finish_reason": direct["finish_reason"]}})
@@ -567,6 +613,10 @@ def start_gateway(args, log_path):
     ]
     if args.engine_native_session:
         cmd.append("--engine-native-session")
+    if args.engine_streaming_session:
+        cmd.append("--engine-streaming-session")
+    if args.engine_streaming_share_history:
+        cmd.append("--engine-streaming-share-history")
     out = open(log_path + ".stdout", "ab")
     proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)
     deadline = time.time() + 60
@@ -586,7 +636,7 @@ def start_gateway(args, log_path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-json", required=True)
-    ap.add_argument("--upstream-host", default="127.0.0.1")
+    ap.add_argument("--upstream-host", default="192.168.3.143")
     ap.add_argument("--upstream-port", type=int, default=31000)
     ap.add_argument("--tokenizer", default="scratch/tokenizer-qwen3-8b")
     ap.add_argument("--model", default="qwen3-8b")
@@ -594,6 +644,10 @@ def main():
     ap.add_argument("--max-context", type=int, default=40960)
     ap.add_argument("--max-hint-ttl-ms", type=int, default=3600000)
     ap.add_argument("--engine-native-session", action="store_true")
+    ap.add_argument("--engine-streaming-session", action="store_true")
+    ap.add_argument("--engine-streaming-share-history", action="store_true")
+    ap.add_argument("--margin-probe", action="store_true",
+                    help="on output divergence, record /generate top-1/top-2 logprob margin")
     ap.add_argument("--gateway-log", default="")
     ap.add_argument("--no-spawn", action="store_true")
     args = ap.parse_args()

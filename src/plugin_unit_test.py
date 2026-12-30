@@ -151,9 +151,16 @@ def main():
     check("exception_offset_restored", sp.offset == 8)
     check("exception_array_restored", len(s.turns["r1"].origin_input_ids) == 10)
 
+    # share_history is now forwarded: the temporarily truncated turn publishes
+    # history through the same validated core path (remote combined gate covers it).
+    s = Session()
+    sp = SP(offset=8, share_history=True)
+    seen = []
+    new = ext._angs_create_req(make_orig(seen), s, Req(sp))
+    check("share_history_accepted", seen == [{"offset": 0}] and getattr(new, "_ags_rewrite_cap", None) == 8)
+
     # unsupported guard fallbacks (original called unchanged, no cap)
     cases = []
-    s = Session(); sp = SP(offset=8, share_history=True); cases.append(("share_history", s, Req(sp)))
     s = Session(doc_reuse=object()); sp = SP(offset=8); cases.append(("uocr_doc_reuse", s, Req(sp)))
     s = Session(); sp = SP(offset=8, rid="bad"); cases.append(("bad_rid", s, Req(sp)))
     s = Session(); sp = SP(offset=8, replace=True); cases.append(("replace", s, Req(sp)))
@@ -190,9 +197,16 @@ def main():
     res4 = ext._angs_try_match_prefix(orig_match, s, Params(key=key, req=req))
     check("cap_large_keeps_key", captured.get("key") is key and res4[0] == "match")
 
+    rep = ext.snapshot_report()
+    check("snapshot_report_graceful_off_snapshot",
+          rep.get("ok") is False and bool(rep.get("error") or rep.get("missing")))
+
     for name, ok in checks:
         print(("PASS " if ok else "FAIL ") + name)
-    print(f"{len(checks)} plugin checks done, failed=0")
+    failed = sum(1 for _, ok in checks if not ok)
+    print(f"{len(checks)} plugin checks done, failed={failed}")
+    if failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
