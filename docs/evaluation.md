@@ -119,14 +119,13 @@ excluded; C≤4 ≤ `max_running_requests=6`.
   tokenization cache is secondary (~6% batch, ~4.6% TTFT).
 - Remaining variance bounds: BFCL first-20 single run (wire/state claims only),
   pi 3 repeats (wall trajectory/decode dominated, not claimed), gate fixture is
-  not Qwen4 (Qwen4 evidence is 38k strict re-render with echo disabled), decode
-  attribution is one capture per 5k/23k context.
+  not Qwen4 (Qwen4 evidence is 38k strict re-render with echo disabled).
 
 ## Reproduction entry points
 
 - `src/p12_harness_contract_test.py`, `src/p2b_lifecycle_test.py`,
   `src/p5_edge_cases_test.py`, `src/p3_delta_bridge_unit.mjs`,
-  `src/p13_gateway_encode_fusion_bench.py`, `src/plugin_unit_test.py`: local CPU.
+  `src/plugin_unit_test.py`: local CPU.
 - `src/p1_lossless_gate.py`: against a running engine (requires tokenizer).
 - `src/p1_bench_ab.py`: 38k A–E arms (spawns gateway; `--arms`, `--strict-verify`).
 - `src/p9_prefix_fleet.py`: C-way shared-prefix fleets (`--template-api`;
@@ -134,5 +133,3 @@ excluded; C≤4 ≤ `max_running_requests=6`.
 - `src/p11_share_history_gateway_probe.py`: gateway probe for `share_history`
   post-rewrite cross-session reuse.
 - `src/bfcl_bench.py` + `src/bfcl_summarize.py`: BFCL v4 multi-turn runner/aggregator.
-- `src/p5_decode_trace.py` + `src/analyze_qwen4_trace.py`: decode trace capture and
-  attribution (profiling requires engine `--admin-api-key`).

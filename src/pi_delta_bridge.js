@@ -51,6 +51,8 @@ function normalizeMessages(messages) {
 
 function isOkDelta(delta) {
     if (!Array.isArray(delta) || !delta.length) return false;
+    const roles = new Set(["assistant", "user", "tool"]);
+    if (delta.some((m) => !m || typeof m !== "object" || !roles.has(m.role))) return false;
     const first = delta[0]?.role;
     const last = delta[delta.length - 1]?.role;
     if ((first !== "assistant" && first !== "user") || (last !== "user" && last !== "tool")) return false;
@@ -123,7 +125,7 @@ function wrapResponse(resp, st, meta) {
     const finalize = () => {
         if (finished) return;
         finished = true;
-        const failed = metaObj && metaObj.state && metaObj.state !== "ok";
+        const failed = !lease || !metaObj || (metaObj.state && metaObj.state !== "ok");
         if (lease && st.pending && !failed) {
             st.committed = st.pending.messages;
             st.toolsJson = st.pending.toolsJson;
@@ -197,7 +199,17 @@ export function makeDeltaFetch(model, options) {
         const meta = { mode, wire_in_bytes: typeof init?.body === "string" ? init.body.length : 0, headers_ms: 0, t0 };
         let resp = await nativeFetch(input, init);
         meta.headers_ms = Math.round(performance.now() - t0);
-        if ((resp.status === 409 || resp.status === 412) && st.pending?.fullBody) {
+        let retryStatus = resp.status === 409 || resp.status === 412 ? resp.status : null;
+        if (!retryStatus && resp.status >= 400 && st.pending?.fullBody) {
+            try {
+                const err = await resp.clone().json();
+                if (err?.agent_session?.action === "full_resend") retryStatus = resp.status;
+            } catch {
+                /* non-JSON error body */
+            }
+        }
+        if (retryStatus && st.pending?.fullBody) {
+            const statusBefore = retryStatus;
             try {
                 await resp.text();
             } catch {
@@ -206,9 +218,12 @@ export function makeDeltaFetch(model, options) {
             const fb = st.pending.fullBody;
             resp = await nativeFetch(input, { ...init, body: JSON.stringify(fb) });
             Object.assign(meta, { retried_after: mode, mode: "full_retry", headers_ms: Math.round(performance.now() - t0), wire_in_bytes: JSON.stringify(fb).length });
-            logEvent({ event: "retry_full", key: st.key, status_before: 409 });
+            logEvent({ event: "retry_full", key: st.key, status_before: statusBefore });
         }
         if (resp.status !== 200) {
+            st.lease = null;
+            st.committed = null;
+            st.toolsJson = null;
             logEvent({ ...meta, event: "delta_bridge", key: st.key, status: resp.status });
         }
         return wrapResponse(resp, st, meta);

@@ -25,7 +25,7 @@ SYSTEM_DEFINITION_POINTS = [
     {"id": "D3", "name": "chat_template_tokenizer", "owner": "gateway+engine",
      "contract": "chat-template kwargs/tokenizer fingerprint + generation suffix/closed_ids derivation"},
     {"id": "D4", "name": "delta_lease_mapping", "owner": "adapter+gateway",
-     "contract": "only appended assistant/user/tool messages in delta; system/tools/tool_choice/template changes require full resync"},
+     "contract": "only appended assistant/user/tool messages in delta; system/developer/tools/tool_choice/template/tokenizer changes require full resync"},
     {"id": "D5", "name": "engine_session_mapping", "owner": "gateway+engine",
      "contract": "session_params{id,rid,offset} splice or messages fallback; strict token echo/usage verification"},
     {"id": "D6", "name": "ignored_client_fields", "owner": "adapter",

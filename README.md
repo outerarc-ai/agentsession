@@ -4,7 +4,7 @@
 
 [Paper (PDF)](paper/main.pdf) · [Paper source (LaTeX)](paper/main.tex) · [OuterArc AI](https://github.com/outerarc-ai)
 
-AgentSession makes an LLM agent session a first-class serving object on top of existing prefix-cache primitives. It defines canonical message deltas (including canonical tool-call JSON), ContextLease identity and lifecycle, engine-native suffix splicing, strict token-echo verification, and harness adapters over a canonical system definition.
+AgentSession is a session protocol for low-overhead LLM agent serving: it makes a multi-turn agent conversation a first-class serving object on top of existing prefix-cache primitives, removing repeated transcript transmission, redundant gateway rendering/tokenization, unmanaged KV lifetime, and unsafe reuse after history rewrite. It defines canonical message deltas (including canonical tool-call JSON), ContextLease identity and lifecycle, engine-native suffix splicing, strict token-echo verification and deterministic resynchronization, and harness adapters over a canonical system definition.
 
 This repository contains the reference gateway, the pi delta bridge, the out-of-tree **SGLang plugin** (`src/engine_ext/`) and patches (`src/patches/`), correctness/benchmark suites, evaluation notes, and the paper source.
 
@@ -19,9 +19,8 @@ This repository contains the reference gateway, the pi delta bridge, the out-of-
 - `src/engine_ext/` — **out-of-tree SGLang plugin** `ags-session-ext` (single module + `sglang.srt.plugins` entry point; includes `.dist-info` fallback and `pyproject.toml`).
 - `src/patches/` — `0001-chat-forward-session-params.patch` (one-line SGLang chat entrypoint patch) and `0002-pi-openai-completions-delta-hook.patch` (pi provider hook).
 - `src/plugin_unit_test.py` — pure-Python guard/rollback unit tests for the SGLang plugin (no GPU/SGLang needed).
-- `src/p1_lossless_gate.py`, `src/p2b_lifecycle_test.py`, `src/p5_edge_cases_test.py`, `src/p12_harness_contract_test.py`, `src/p13_gateway_encode_fusion_bench.py`, `src/p3_delta_bridge_unit.mjs` — token-level correctness gates, lifecycle/edge-case tests, and encode-fusion microbenchmark.
-- `src/p1_bench_ab.py`, `src/p9_prefix_fleet.py`, `src/bfcl_bench.py`, `src/bfcl_summarize.py` — 38k A/B, shared-prefix fleet, and BFCL v4 multi-turn workload harnesses.
-- `src/p5_decode_trace.py`, `src/analyze_qwen4_trace.py` — decode torch-profiler capture and per-step kernel attribution.
+- `src/p1_lossless_gate.py`, `src/p2b_lifecycle_test.py`, `src/p5_edge_cases_test.py`, `src/p12_harness_contract_test.py`, `src/p3_delta_bridge_unit.mjs` — token-level correctness gates, lifecycle/edge-case tests.
+- `src/p1_bench_ab.py`, `src/p9_prefix_fleet.py`, `src/p11_share_history_gateway_probe.py`, `src/bfcl_bench.py`, `src/bfcl_summarize.py` — 38k A/B, shared-prefix fleet, share-history, and BFCL multi-turn workload harnesses.
 - `docs/sglang-plugin.md` — SGLang plugin and patch usage, hooks, guards, and validation notes.
 - `docs/evaluation.md` — evaluation configurations, result tables, and reproduction entry points.
 - `scripts/quick_checks.sh` — one-command local regression wrapper.
@@ -33,7 +32,7 @@ This repository contains the reference gateway, the pi delta bridge, the out-of-
 Requires Python 3.11+, `pip install -r requirements.txt` (`transformers`, `matplotlib`), Node.js 22+ (tested with 24) for the bridge/unit tests, and a local Qwen tokenizer directory at `scratch/tokenizer-qwen3-8b` (default path used by the local suites; fetch tokenizer files with e.g. `huggingface-cli download Qwen/Qwen3-8B --include "*.json" "tokenizer*" "vocab*" "merges*" --local-dir scratch/tokenizer-qwen3-8b`). `scratch/` is git-ignored.
 
 ```bash
-# all local checks (p2b/p5/p13 are skipped if the tokenizer dir is absent)
+# all local checks (p12/p2b/p5 are skipped if the tokenizer dir is absent)
 bash scripts/quick_checks.sh
 
 # or individually
@@ -41,7 +40,6 @@ python3 src/plugin_unit_test.py
 python3 src/p12_harness_contract_test.py
 python3 src/p2b_lifecycle_test.py --tokenizer scratch/tokenizer-qwen3-8b
 python3 src/p5_edge_cases_test.py --tokenizer scratch/tokenizer-qwen3-8b
-python3 src/p13_gateway_encode_fusion_bench.py scratch/tokenizer-qwen3-8b /tmp/bench.json
 node src/p3_delta_bridge_unit.mjs
 ```
 
@@ -110,8 +108,6 @@ Invalid unsupported configurations (eviction, document reuse, replace/drop flags
 - **I5 bounded monotone lifetime** — a rewound offset is never continued natively; TTL, protected token budgets, deterministic eviction, tombstones, and a pending-close journal bound resource lifetime.
 
 `AgentSession` is an extension of chat completions, not a replacement: full requests can send ordinary text messages unchanged; delta requests send only appended message text/tool-call records (pre-tokenized `input_ids` is optional and used only on the gateway→engine leg).
-
-On Qwen4, the gateway also aligns tokenizer/chat-encoder parity: `Qwen4Tokenizer` is called with `apply_chat_template(..., tokenize=True)` (avoiding a `tokenize=False` round-trip token loss), and the template-injected 13-token leading system turn is stripped from delta-only renders before stitching.
 
 Security note: this is a single-process research gateway with no built-in authentication/TLS and an experimental lifecycle journal; deploy behind a trusted loopback/auth proxy and treat measurements as lab results, not SLAs. See [`SECURITY.md`](SECURITY.md).
 

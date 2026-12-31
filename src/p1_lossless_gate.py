@@ -636,7 +636,7 @@ def start_gateway(args, log_path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-json", required=True)
-    ap.add_argument("--upstream-host", default="192.168.3.143")
+    ap.add_argument("--upstream-host", default="127.0.0.1")
     ap.add_argument("--upstream-port", type=int, default=31000)
     ap.add_argument("--tokenizer", default="scratch/tokenizer-qwen3-8b")
     ap.add_argument("--model", default="qwen3-8b")

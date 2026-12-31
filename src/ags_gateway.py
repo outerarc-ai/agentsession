@@ -689,7 +689,7 @@ def prepare_delta(session, payload):
                         return i
                 return min(len(a), len(b)) if len(a) != len(b) else -1
             checks.update(first_prompt_diff=first_diff(fp, prompt_ids), first_closed_diff=first_diff(fc, closed_ids))
-            fail(500, "reconstruction_mismatch", "stitched tokens differ from full render", "strict_verify_failed", "full_resend", strict_checks=checks)
+            fail(409, "reconstruction_mismatch", "stitched tokens differ from full render", "strict_verify_failed", "full_resend", strict_checks=checks)
         checks["verify_ms"] = round((time.perf_counter() - tv0) * 1000.0, 3)
     return {"parent": parent, "all_messages": all_msgs, "delta_messages": delta, "prompt_ids": prompt_ids,
             "new_closed_ids": closed_ids, "tools": req_tools, "tool_choice": req_tc, "template_kwargs": tk,
@@ -890,8 +890,10 @@ def commit_lease(session, prep, payload, usage):
         return lease
 
 
-def agent_session_obj(state, session, prep, lease, usage, echo, payload, meta, extra=None):
+def agent_session_obj(state, session, prep, lease, usage, echo, payload, meta, extra=None, engine_input=None, msgs_mode=None):
     parent = prep.get("parent")
+    resolved_engine_input = engine_input or (payload or {}).get("engine_input") or getattr(ARGS, "default_engine_input", "input_ids")
+    resolved_msgs_mode = msgs_mode or (payload or {}).get("engine_messages") or getattr(ARGS, "default_engine_messages", "minimal")
     obj = {"state": state, "session_id": session["session_id"] if session else None, "lease_id": lease["lease_id"] if lease else None,
            "parent_lease": parent["lease_id"] if parent else None, "message_count": lease["message_count"] if lease else None,
            "token_len": lease["token_len"] if lease else None,
@@ -899,8 +901,8 @@ def agent_session_obj(state, session, prep, lease, usage, echo, payload, meta, e
            "input_ids_sha256": sha256_ids(prep["prompt_ids"]) if prep else None, "prompt_tokens_expected": len(prep["prompt_ids"]) if prep else None,
            "prompt_tokens": usage.get("prompt_tokens"), "cached_tokens": usage.get("cached_tokens"), "fresh_tokens": usage.get("fresh_tokens"),
            "strict_verified": prep["strict"] if prep else None, "strict_checks": prep["strict_checks"] if prep else None,
-           "engine_input": payload.get("engine_input", "input_ids") if payload else None,
-           "engine_messages": payload.get("engine_messages", "minimal") if payload else None, "gw_ms": meta}
+           "engine_input": resolved_engine_input,
+           "engine_messages": resolved_msgs_mode, "gw_ms": meta}
     if echo:
         for k in ("engine_echo_sha256", "engine_echo_match", "output_ids_sha256"):
             obj[k] = echo.get(k)
@@ -1270,7 +1272,7 @@ def handle_agent_chat(payload, t_start):
                 fail(409, "template_changed", "template/tokenizer fingerprint changed since session handshake", "template_fp_changed")
             session["template_fp"], session["tokenizer_fp"] = STATE["template_fp"], STATE["tokenizer_fp"]
         if native_enabled and session.get("inflight", 0) > 0:
-            fail(429, "session_busy", "engine-native session serializes same-session requests", "session_inflight", "retry")
+            fail(409, "session_busy", "engine-native session serializes same-session requests", "session_inflight", "retry")
         session["inflight"] = int(session.get("inflight", 0)) + 1
         touch(session)
         try:
@@ -1376,7 +1378,8 @@ def chat_upstream(session, prep, payload, sid, mode, engine_input, msgs_mode, ec
                     upstream_body_ms=round((t_done - t_headers) * 1000.0, 3), upstream_total_ms=round((t_done - t_up0) * 1000.0, 3),
                     gw_total_ms=round((t_end - t_start) * 1000.0, 3))
         a = agent_session_obj("ok", session, prep, lease, usage, echo_info, payload, meta,
-                              extra={"finish_reason": (resp_json.get("choices") or [{}])[0].get("finish_reason")})
+                              extra={"finish_reason": (resp_json.get("choices") or [{}])[0].get("finish_reason")},
+                              engine_input=engine_input, msgs_mode=msgs_mode)
         resp_json["agent_session"] = a
         with LOCK:
             record_stats(session, prep, payload, usage, len(engine_raw))
@@ -1384,7 +1387,8 @@ def chat_upstream(session, prep, payload, sid, mode, engine_input, msgs_mode, ec
                  "echo": echo_info, "gw_ms": meta, "agent_session": a})
         return 200, resp_json
     return ("stream", {"conn": conn, "resp": resp, "prep": prep, "session": session, "payload": payload, "sid": sid,
-                       "meta": meta, "base": base, "t_start": t_start, "t_up0": t_up0, "engine_body_bytes": len(engine_raw), "native": native})
+                       "meta": meta, "base": base, "t_start": t_start, "t_up0": t_up0, "engine_body_bytes": len(engine_raw), "native": native,
+                       "engine_input": engine_input, "engine_messages": msgs_mode})
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1596,7 +1600,8 @@ class Handler(BaseHTTPRequestHandler):
                                         gw_total_ms=round((t_end - t_start) * 1000.0, 3))
                             a = agent_session_obj("ok" if lease else ("upstream_error" if mismatch else "aborted"),
                                                   session, prep, lease, usage, None, payload, meta,
-                                                  extra={"finish_reason": finish_reason, **extra})
+                                                  extra={"finish_reason": finish_reason, **extra},
+                                                  engine_input=ctx.get("engine_input"), msgs_mode=ctx.get("engine_messages"))
                             meta_chunk = {"id": "chatcmpl-ags-meta", "object": "chat.completion.chunk", "created": int(time.time()),
                                           "model": payload.get("model") or ARGS.model, "choices": [], "usage": usage_obj or {}, "agent_session": a}
                             self.write_chunk(b"data: " + json.dumps(meta_chunk, ensure_ascii=False).encode() + b"\n\n")
@@ -1701,7 +1706,7 @@ def main():
     ints = {"--max-context": 40960, "--session-ttl-ms": 300000, "--max-hint-ttl-ms": 3600000, "--reaper-interval-ms": 1000,
             "--reclaim-grace-ms": 0, "--protected-token-budget": 0, "--max-active-sessions": 0, "--native-session-max-turns": 16,
             "--native-streaming-max-turns": 1024}
-    strs = {"--listen": "127.0.0.1:31200", "--upstream": "http://192.168.3.143:31000", "--tokenizer": "scratch/tokenizer-qwen3-8b",
+    strs = {"--listen": "127.0.0.1:31200", "--upstream": "http://127.0.0.1:31000", "--tokenizer": "scratch/tokenizer-qwen3-8b",
             "--model": "qwen3-8b", "--log": "", "--template-kwargs": '{"enable_thinking": false}', "--session-journal": "",
             "--default-engine-input": "input_ids", "--default-engine-messages": "minimal"}
     for k, v in strs.items():

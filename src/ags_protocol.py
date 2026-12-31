@@ -72,6 +72,12 @@ CONTRACT = {
     },
     "native_session": {"suffix_input_ids": True, "epoch_rotation_on": ["full", "fork", "max_turns", "epoch_mismatch"],
                        "max_turns_default": 16, "streaming_max_turns_default": 1024},
+    "engine_modes": {
+        "native": {"transport": "suffix input_ids + session_params{id,rid,offset}", "requires": "session_params chat patch", "default": False},
+        "messages/full": {"transport": "canonical messages", "engine_input": "messages", "engine_messages": "full"},
+        "legacy": {"transport": "full token ids", "engine_input": "input_ids"},
+        "passthrough": {"transport": "raw OpenAI chat completions"},
+    },
 }
 
 
